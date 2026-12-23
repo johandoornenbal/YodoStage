@@ -116,6 +116,27 @@ void preview() {
     display.spectrum.setToggleState(spectrum,dontSendNotification);
     display.spectrum.onClick();
     auto image=display.createComponentSnapshot(display.getLocalBounds());
+    if(spectrum) {
+        auto& shapes=display.frequency.shapes;
+        check(shapes.size()==12,"Missing projected spectra");
+        for(size_t i=0;i<shapes.size();++i) {
+            check(!shapes[i].box.isEmpty(),"Missing track name");
+            for(size_t j=0;j<i;++j)
+                check(!shapes[i].box.intersects(shapes[j].box),"Overlapping labels");
+        }
+        display.frontButton.onClick();
+        Camera::Projection front(display.frequency.camera,{0,0,800,400});
+        check(front(.6f,.2f,0)==front(.6f,.2f,1),"Flat view depends on level");
+        display.frontButton.onClick();
+        auto view=display.frequency.camera;
+        view.rotate(view,-180,36);
+        Camera::Projection angled(view,{0,0,800,400});
+        check(angled(0,.5f,0).getDistanceFrom(angled(0,.5f,1))>50,"Missing depth");
+        display.frequency.camera=view;
+        display.setSize(1020,540);
+        display.createComponentSnapshot(display.getLocalBounds());
+        for(auto& shape:shapes) check(display.getLocalBounds().toFloat().contains(shape.peak),"Peak off screen");
+    }
     auto output=File::getCurrentWorkingDirectory().getChildFile(spectrum?"spectrum.png":"stage.png").createOutputStream();
     check(output!=nullptr,"Preview file");
     output->setPosition(0); output->truncate();

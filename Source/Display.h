@@ -8,6 +8,33 @@ public:
     Scene scene;
     String status, destination="Master";
     FrequencyView frequency;
+    Camera stageCamera{0,.92f},start;
+    bool dragging=false;
+    void updateCameraButton() {
+        auto& c=frequency.camera;
+        frontButton.setButtonText(c.yaw==0 && c.pitch==0?"3D":"Front");
+    }
+    void mouseDown(const MouseEvent& e) override {
+        dragging=e.y>=76 && e.y<getHeight()-38 && (spectrum.getToggleState()?e.x<getWidth()-230:!top.getToggleState());
+        start=spectrum.getToggleState()?frequency.camera:stageCamera;
+    }
+    void mouseDrag(const MouseEvent& e) override {
+        if(!dragging) return;
+        auto& camera=spectrum.getToggleState()?frequency.camera:stageCamera;
+        camera.rotate(start,float(e.getDistanceFromDragStartX()),float(e.getDistanceFromDragStartY()));
+        if(!spectrum.getToggleState()) camera.pitch=jmax(.22f,camera.pitch);
+        updateCameraButton();
+        frequency.mouse={-1,-1};
+        repaint();
+    }
+    void mouseDoubleClick(const MouseEvent&) override {
+        if(!dragging) return;
+        if(spectrum.getToggleState()) frequency.camera={};
+        else stageCamera={0,.92f};
+        updateCameraButton();
+        repaint();
+    }
+    void mouseUp(const MouseEvent&) override { dragging=false; }
     void mouseMove(const MouseEvent& e) override { frequency.mouse=e.getPosition(); if(spectrum.getToggleState()) repaint(); }
     void mouseExit(const MouseEvent&) override { frequency.mouse={-1,-1}; repaint(); }
     void mouseWheelMove(const MouseEvent&,const MouseWheelDetails& wheel) override {
@@ -16,6 +43,7 @@ public:
     }
     TextButton spectrum{"Spectrum"},top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
                hide{"Hide inactive"},screen{"Full screen"};
+    TextButton frontButton{"Front"};
     ComboBox average;
     Display() {
         for(auto* b:{&spectrum,&top,&expand,&freeze,&trails,&hide,&screen}) {
@@ -27,8 +55,18 @@ public:
             b->setColour(TextButton::textColourOnId,ink);
             b->onClick=[this]{ repaint(); };
         }
+        addChildComponent(frontButton);
+        frontButton.setColour(TextButton::buttonColourId,ink);
+        frontButton.setColour(TextButton::textColourOffId,cream);
+        frontButton.onClick=[this] {
+            auto& c=frequency.camera;
+            c=c.yaw==0 && c.pitch==0?Camera{}:Camera{0,0};
+            updateCameraButton();
+            repaint();
+        };
         spectrum.onClick=[this] {
-            top.setEnabled(!spectrum.getToggleState());
+            top.setVisible(!spectrum.getToggleState());
+            frontButton.setVisible(spectrum.getToggleState());
             trails.setEnabled(!spectrum.getToggleState());
             repaint();
         };
@@ -46,6 +84,7 @@ public:
             b->setBounds(x,24,w,30);
             x+=w+6;
         }
+        frontButton.setBounds(top.getBounds());
         average.setBounds(x,24,106,30);
         screen.setBounds(x+112,24,112,30);
     }
@@ -62,9 +101,11 @@ public:
         g.setColour(ink);
         g.fillRoundedRectangle(16,76,w-32,h-114,12);
         const float centre=w*.5f,back=160,front=h-122;
+        Camera::Projection stageProjection(stageCamera,{96,back,w-192,front-back},true);
         auto point=[&](double pan,double depth) {
-            double spread=top.getToggleState()?1.:.64+.36*depth;
-            return Point<float>(centre+float(pan*spread)*(centre-96),back+float(depth)*(front-back));
+            if(!top.getToggleState()) return stageProjection(float(pan),.5f,float(depth));
+
+            return Point<float>(centre+float(pan)*(centre-96),back+float(depth)*(front-back));
         };
         auto position=[&](Sample s) {
             auto db=Decibels::gainToDecibels(s.amplitude);
@@ -78,7 +119,7 @@ public:
             auto a=point(i*.25,0),b=point(i*.25,1);
             g.setColour(i==0?gold.withAlpha(.42f):cream.withAlpha(.11f));
             g.drawLine({a,b});
-            if(i%2==0) text(i==0?"C":String(std::abs(i)*25)+(i<0?" L":" R"),b.x-40,front+21,80,12,gold);
+            if(i%2==0) text(i==0?"C":String(std::abs(i)*25)+(i<0?" L":" R"),b.x-40,b.y+21,80,12,gold);
         }
         for(int i=0;i<=8;++i) {
             auto a=point(-1,i*.125),b=point(1,i*.125);
@@ -125,7 +166,7 @@ public:
                     last=p;
                 }
             }
-            float strength=jlimit(0.f,1.f,(pt.y-back)/(front-back));
+            float strength=jlimit(0.f,1.f,float(1+Decibels::gainToDecibels(sample.amplitude)/48));
             float alpha=sample.amplitude>.001?.65f+.35f*strength:.24f+.4f*float(std::exp(-age*3));
             float r=6+strength*(23+float(sample.width)*38);
             g.setGradientFill(ColourGradient(c.withAlpha(alpha*.45f),pt,c.withAlpha(0.f),pt.translated(r*1.7f,0),true));

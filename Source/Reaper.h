@@ -84,6 +84,8 @@ struct Reaper : VST3ClientExtensions, private Timer {
                 if(dst==target) t.direct=true;
                 else if(dst && dst!=master) t.outputs.push_back(id(dst));
             };
+            // Uncoloured tracks need distinct, stable colours even after reordering.
+            t.colour=Colour::fromHSV(float(unsigned(t.id.hashCode())%360)/360.f,.58f,.96f,1.f);
             if(auto colour=GetTrackColor(tr)) {
                 int r=0,g=0,b=0;
                 ColorFromNative(colour,&r,&g,&b);

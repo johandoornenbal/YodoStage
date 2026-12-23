@@ -30,6 +30,10 @@ The editor polls REAPER at 25 Hz while open. Closing resets view preferences and
 
 ![Simulated mix with synthetic harmonics](docs/spectrum.png)
 
+Drag across **Stage** or **Spectrum** to rotate and tilt the camera. Double-click the plot to restore its default angle. **Top view** stays fixed. In Spectrum, **Front** flattens the plot for precise pan and frequency readings and **3D** restores perspective. Louder tracks sit closer to the front.
+
+Each active spectrum has a colour and a name pointing to its strongest displayed band. Tracks without a REAPER colour receive a stable colour based on track ID. Hover over the shape, label or list entry to highlight the track. In crowded areas names that cannot fit remain in the scrollable list. Use **Freeze** to inspect a moment while rotating.
+
 Click **Spectrum** during playback. Pan runs left to right and the vertical axis runs from 20 Hz to 20 kHz. A louder track spreads farther around its pan position, especially in bands where it has more energy. This width is a display convention, independent of stereo image width. Hover over the scrollable track list to isolate a shape visually. Freeze, averaging, folder expansion and activity filtering still work. Top view and trails apply to the stage only.
 
 - **PRE** reads the track's recorded media before FX at the REAPER play position. A single monitor instance can show these tracks. The track meter controls overall width, so the shape will miss spectral changes from processing, live inputs and virtual instruments.
