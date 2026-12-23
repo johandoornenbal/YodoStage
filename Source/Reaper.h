@@ -20,7 +20,9 @@ struct Reaper : VST3ClientExtensions {
         if(host) host->release();
         host=static_cast<ReaperHost*>(ptr);
     }
+    String destination;
     String read(std::vector<Track>& frame,double time) {
+        destination.clear();
         if(!host) return "Open YodoStage as a native VST3 in REAPER";
         auto* project=host->getReaperParent(3);
         if(!project) return "Waiting for a REAPER project";
@@ -43,7 +45,9 @@ struct Reaper : VST3ClientExtensions {
         API(Track_GetPeakInfo,double(*)(P,int));
 #undef API
         auto master=GetMasterTrack(project);
-        if(host->getReaperParent(1)!=master) return "Insert YodoStage on the master track";
+        auto target=host->getReaperParent(1);
+        if(!target) return "Insert YodoStage on a track or master";
+        if(target==master) destination="Master";
         auto id=[&](P tr){ return String::toHexString(GetTrackGUID(tr),16,0); };
         const int count=CountTracks(project);
         for(int i=0;i<count;++i) {
@@ -55,21 +59,27 @@ struct Reaper : VST3ClientExtensions {
             GetTrackName(tr,name,sizeof(name));
             t.name=String::fromUTF8(name);
             if(t.name.isEmpty()) t.name="Track "+String(i+1);
+            // Stop the graph at the monitored track, including in feedback routes.
+            if(tr==target) {
+                destination=t.name;
+                continue;
+            }
+            auto route=[&](P dst) {
+                if(dst==target) t.direct=true;
+                else if(dst && dst!=master) t.outputs.push_back(id(dst));
+            };
             if(auto colour=GetTrackColor(tr)) {
                 int r=0,g=0,b=0;
                 ColorFromNative(colour,&r,&g,&b);
                 t.colour=Colour::fromRGB((uint8)r,(uint8)g,(uint8)b);
             }
             if(GetMediaTrackInfo_Value(tr,"B_MAINSEND")>0) {
-                if(auto parent=GetParentTrack(tr)) t.outputs.push_back(id(parent));
-                else t.direct=true;
+                auto parent=GetParentTrack(tr);
+                route(parent?parent:master);
             }
             for(int j=0,n=GetTrackNumSends(tr,0);j<n;++j) {
                 if(GetTrackSendInfo_Value(tr,0,j,"B_MUTE") || GetTrackSendInfo_Value(tr,0,j,"I_SRCCHAN")<0) continue;
-                if(auto dst=GetSetTrackSendInfo(tr,0,j,"P_DESTTRACK",nullptr)) {
-                    if(dst==master) t.direct=true;
-                    else t.outputs.push_back(id(dst));
-                }
+                route(GetSetTrackSendInfo(tr,0,j,"P_DESTTRACK",nullptr));
             }
             double a=0,b=0;
             int mode=0;

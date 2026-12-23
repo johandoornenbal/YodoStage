@@ -13,7 +13,8 @@ struct Host final : ReaperHost {
     }
     Steinberg::uint32 PLUGIN_API addRef() override { return ++refs; }
     Steinberg::uint32 PLUGIN_API release() override { return --refs; }
-    void* PLUGIN_API getReaperParent(uint32_t w) override { return w==3?static_cast<void*>(this):master; }
+    void* target=master;
+    void* PLUGIN_API getReaperParent(uint32_t w) override { return w==3?static_cast<void*>(this):target; }
     void* PLUGIN_API reaperExtended(uint32_t,void*,void*,void*) override { return nullptr; }
     using P=void*;
     static inline char master[16],bus[16]={1},child[16]={2},send[16]={3};
@@ -88,6 +89,15 @@ int main() try {
         check(api->read(frame,0).isEmpty() && frame.size()==3,"REAPER discovery");
         check(frame[0].direct && !frame[1].direct && !frame[2].direct && connected(frame).size()==3,"Routing");
         check(frame[0].current.pan==-.25 && frame[0].current.width==.75 && frame[0].current.amplitude==.4,"Dual pan");
+        host.target=Host::bus;
+        std::vector<Track> feeds;
+        check(api->read(feeds,0).isEmpty() && api->destination=="Test","Bus discovery");
+        check(feeds.size()==2 && feeds[0].direct && feeds[1].direct,"Folder child and send");
+        check(connected(feeds).count(frame[0].id)==0,"Bus included itself");
+        host.target=Host::child;
+        feeds.clear();
+        check(api->read(feeds,0).isEmpty() && connected(feeds).empty(),"Unrelated feeds leaked into leaf");
+        host.target=Host::master;
         frame[0].outputs={frame[1].id};
         frame[0].direct=false;
         check(connected(frame).empty(),"Disconnected cycle");

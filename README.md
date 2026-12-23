@@ -17,7 +17,7 @@ The installer fetches JUCE 8.0.12, builds and tests the arm64 VST3, signs and ve
 ## Read the stage
 
 - **Stage** opens in perspective. Toggle **Top view** for parallel pan lines.
-- **Master feeds only** shows tracks routed directly to the master. **Expand folders** also shows upstream tracks through folders and unmuted audio sends. Each track appears once, including buses. This is a routing map. Sidechains can appear and the levels of sources and buses should never be added together.
+- **Direct** shows folder children and active audio routes feeding the track named in the footer. A track with only its own media or instrument shows no incoming track feeds. **Expand folders** also shows upstream tracks through folders and unmuted audio sends. Each track appears once, including buses. This is a routing map. Sidechains can appear and the levels of sources and buses should never be added together.
 - Horizontal position follows the track pan control, or the midpoint of dual pan. Extra ellipse width reflects stereo pan width or dual pan separation. Balance mode has no width reading. Pan and level are local to the track, before any changes downstream.
 - The vertical scale maps the louder of the first two channel meters from -48 dB to 0 dB. Louder tracks appear larger and nearer. This is a visual approximation of depth. It cannot measure distance, acoustic width, or separate the master signal into stems.
 - **Live** smooths the most recent 160 ms. **Avg 3 s**, **Avg 10 s** and **Avg 30 s** use rolling RMS of sampled peak readings and arithmetic mean pan and width. These are meter samples, not LUFS readings.
@@ -30,6 +30,6 @@ The editor polls REAPER at 25 Hz while open. Closing resets view preferences and
 
 CMake accepts `-DJUCE_PATH=/path/to/JUCE` for an existing checkout. Build all targets and run `ctest --test-dir build --output-on-failure` for a build in `build`. Checks exercise a simulated host, routing cycles, dual pan, rolling windows, freeze and resume, editor rendering and bitwise audio transparency.
 
-For a live check, put two panned tracks in a folder and route a third track exclusively to that folder with an audio send. Expect one direct feed and four expanded tracks. Automate pan, freeze during playback, check trails and switch project tabs. Check full screen and return on a second monitor.
+For a live check, put two panned tracks in a folder and route a third track exclusively to that folder with an audio send. On the master expect one direct feed and four expanded tracks. On the folder expect three direct feeds. Automate pan, freeze during playback, check trails and switch project tabs. Check full screen and return on a second monitor.
 
 [REAPER VST3 interface](https://github.com/justinfrankel/reaper-sdk/blob/main/sdk/reaper_vst3_interfaces.h) · [REAPER API](https://www.reaper.fm/sdk/reascript/reascripthelp.html) · [JUCE licensing](https://juce.com/legal/juce-8-licence/)

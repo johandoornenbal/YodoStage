@@ -17,7 +17,7 @@ struct Track {
     std::vector<String> outputs;
 };
 
-// Walk backwards from master destinations. A track can feed several buses or a cycle.
+// Walk backwards from the monitored track. A track can feed several buses or a cycle.
 inline std::set<String> connected(const std::vector<Track>& tracks) {
     std::map<String,std::vector<String>> inputs;
     std::vector<String> pending;

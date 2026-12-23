@@ -6,7 +6,7 @@ inline const Colour cream{0xfff4eddb}, ink{0xff17211f}, gold{0xffdbb26c}, mint{0
 class Display : public Component {
 public:
     Scene scene;
-    String status;
+    String status, destination="Master";
     TextButton top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
                hide{"Hide inactive"},screen{"Full screen"};
     ComboBox average;
@@ -131,8 +131,9 @@ public:
             text(history.track.name,box.getX()+3,box.getY(),118,15,cream.withAlpha(.46f+.54f*alpha));
         }
         text(String(shown)+(shown==1?" TRACK":" TRACKS"),w-190,94,150,13,mint,Justification::right);
-        if(!shown) text(status.isNotEmpty()?status:scene.tracks.empty()?"No master feeds":"No active tracks",30,(back+front)/2,w-60,18,cream);
-        text(expand.getToggleState()?"ALL ROUTED TRACKS":"MASTER FEEDS ONLY",24,h-30,240,12,ink,Justification::left);
+        if(!shown) text(status.isNotEmpty()?status:scene.tracks.empty()?"No incoming track feeds":"No active tracks",30,(back+front)/2,w-60,18,cream);
+        text(destination.isEmpty()?String():(expand.getToggleState()?"ALL FEEDS   /   ":"DIRECT   /   ")+destination,
+             24,h-30,centre-266,12,ink,Justification::left);
         text("Track pan     /     Level-based depth     /     Stereo pan width",centre-240,h-30,480,12,ink);
         text(freeze.getToggleState()?"FROZEN":"YODO AUDIO     /     STAGE",w-230,h-30,206,12,ink,Justification::right);
     }

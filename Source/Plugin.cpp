@@ -38,6 +38,7 @@ class Editor final : public AudioProcessorEditor, private Timer, private KeyList
         if(display.freeze.getToggleState()) return;
         std::vector<Track> frame;
         display.status=owner.reaper.read(frame,Time::getMillisecondCounterHiRes()*.001);
+        display.destination=owner.reaper.destination;
         display.scene.update(std::move(frame));
         display.repaint();
     }
