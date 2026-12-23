@@ -78,7 +78,7 @@ struct FrequencyView {
             shapes.push_back({i,z,{},{},memory.opacity,{},{}});
             auto& shape=shapes.back();
             Bands widths{};
-            float halfWidth=spectrumHalfWidth(amplitude,pan);
+            float halfWidth=s.halfWidth();
             if(live) for(int b=0;b<bandCount;++b)
                 if(s.bands[b]>=.004f) widths[b]=halfWidth*std::sqrt(s.bands[b]);
             auto outline=[&](Path& path,const Bands& values) {

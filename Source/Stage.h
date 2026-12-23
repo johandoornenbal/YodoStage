@@ -11,10 +11,34 @@ struct Sample {
     double time=0, pan=0, amplitude=0, width=0;
     Bands bands{};
     Origin origin=Origin::unavailable;
+    double spread=0;
+    float halfWidth() const {
+        float base=spectrumHalfWidth(amplitude,pan);
+        // Keep the existing level cue while letting stereo fill the remaining space.
+        return base+float(spread)*(1-base)*.92f;
+    }
 };
+
+// The source tap precedes the track panner. Map the measured balance into
+// its left/right limits. Proportional signals are mono even at different gains.
+inline void measureImage(Sample& s,const Stereo& audio,double span) {
+    double l=0,r=0,cross=0;
+    for(int i=0;i<fftSize;++i) {
+        double a=audio[2*i],b=audio[2*i+1];
+        l+=a*a; r+=b*b; cross+=a*b;
+    }
+    double energy=l+r;
+    if(!(energy>1.e-12) || !std::isfinite(energy)) return;
+    double balance=(std::sqrt(r)-std::sqrt(l))/(std::sqrt(r)+std::sqrt(l));
+    double difference=2*std::max(0.,std::sqrt(l*r)-cross)/energy;
+    s.pan=jlimit(-1.,1.,s.pan+span*balance);
+    s.spread=std::abs(span)*jlimit(0.,1.,difference);
+    s.width=s.spread;
+}
 struct Track {
     String id, name;
     void* source=nullptr;
+    double span=1;
     Colour colour{0xffd7ac61};
     bool direct=false;
     Sample current;
@@ -64,7 +88,7 @@ struct History {
             if(age>=haloSeconds || it->origin!=samples.back().origin) break;
             if(it->amplitude<=.001) continue;
             float fade=float(1-age/haloSeconds);
-            float scale=spectrumHalfWidth(it->amplitude,it->pan)*fade;
+            float scale=it->halfWidth()*fade;
             for(int b=0;b<bandCount;++b) {
                 if(it->bands[b]<.004f) continue;
                 if(result.opacity==0) {
@@ -80,15 +104,14 @@ struct History {
     Sample average(double seconds) const {
         auto result=samples.back();
         if(seconds<=0) return result;
-        double power=0,pan=0,width=0;
-    Bands bands{};
-    Origin origin=Origin::unavailable;
+        double power=0,pan=0,width=0,spread=0;
         int n=0;
         Bands energy{};
         for(auto i=samples.rbegin();i!=samples.rend() && i->time>=result.time-seconds;++i) {
             power+=i->amplitude*i->amplitude;
             pan+=i->pan;
             width+=i->width;
+            spread+=i->spread*i->amplitude*i->amplitude;
             if(result.origin!=Origin::unavailable && i->origin==result.origin)
                 for(int b=0;b<bandCount;++b) {
                     auto value=i->bands[b]*i->amplitude;
@@ -99,6 +122,7 @@ struct History {
         result.pan=pan/n;
         result.amplitude=std::sqrt(power/n);
         result.width=width/n;
+        result.spread=power>0?spread/power:0;
         for(int b=0;b<bandCount;++b) result.bands[b]=power>0?float(std::sqrt(energy[b]/power)):0;
         return result;
     }

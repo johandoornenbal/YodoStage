@@ -173,6 +173,14 @@ public:
             }
             float strength=jlimit(0.f,1.f,float(1+Decibels::gainToDecibels(sample.amplitude)/48));
             float alpha=sample.amplitude>.001?.65f+.35f*strength:.24f+.4f*float(std::exp(-age*3));
+            if(sample.spread>.01 && strength>0) {
+                auto a=point(std::max(-1.,sample.pan-sample.spread),strength);
+                auto b=point(std::min(1.,sample.pan+sample.spread),strength);
+                g.setColour(c.withAlpha(alpha*.18f));
+                g.drawLine({a,b},10);
+                g.setColour(c.withAlpha(alpha*.8f));
+                g.drawLine({a,b},2);
+            }
             float r=6+strength*(23+float(sample.width)*38);
             g.setGradientFill(ColourGradient(c.withAlpha(alpha*.45f),pt,c.withAlpha(0.f),pt.translated(r*1.7f,0),true));
             g.fillEllipse(pt.x-r*1.7f,pt.y-r*1.7f,r*3.4f,r*3.4f);
@@ -198,7 +206,7 @@ public:
         if(!shown) text(status.isNotEmpty()?status:scene.tracks.empty()?"No incoming track feeds":"No active tracks",30,(back+front)/2,w-60,18,cream);
         text(destination.isEmpty()?String():(expand.getToggleState()?"ALL FEEDS   /   ":"DIRECT   /   ")+destination,
              24,h-30,centre-266,12,ink,Justification::left);
-        text("Track pan     /     Level-based depth     /     Stereo pan width",centre-240,h-30,480,12,ink);
+        text("Track pan     /     Level-based depth     /     Stereo spread",centre-240,h-30,480,12,ink);
         text(freeze.getToggleState()?"FROZEN":"YODO AUDIO     /     STAGE",w-230,h-30,206,12,ink,Justification::right);
     }
 };

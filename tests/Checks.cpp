@@ -87,6 +87,32 @@ void haloChecks() {
     h.append(t);
     check(h.halo().opacity==0,"Halo remaining after silence");
 }
+void imageChecks() {
+    auto measure=[](double left,double right,double independent,double span=1.) {
+        Stereo audio{};
+        for(int i=0;i<fftSize;++i) {
+            double a=i%2?1.:-1., b=i%4<2?1.:-1.;
+            audio[i*2]=left*a;
+            audio[i*2+1]=right*a+independent*b;
+        }
+        Sample s;
+        s.amplitude=.25;
+        measureImage(s,audio,span);
+        return s;
+    };
+    auto mono=measure(1,1,0),wide=measure(1,0,1),biased=measure(1,.5,0);
+    check(mono.spread==0 && mono.pan==0,"Dual mono");
+    check(wide.spread>.99 && wide.pan==0 && wide.halfWidth()>mono.halfWidth(),"Stereo width");
+    check(biased.pan<0 && biased.spread==0,"Correlated balance");
+    check(measure(1,0,0).pan==-1 && measure(0,1,0).pan==1,"Single channels");
+    check(measure(1,0,1,0).spread==0 && measure(1,0,1,.5).spread==.5,"Pan width controls");
+    check(measure(0,0,0).spread==0 && measure(1,-1,0).spread==1,"Silence and polarity");
+    History h;
+    Track t;
+    t.current=wide; t.current.bands[30]=1;
+    h.append(t);
+    check(h.average(3).spread==1 && h.halo().widths[30]==wide.halfWidth(),"Stereo history");
+}
 void spectraChecks() {
     Tap tap;
     tap.prepare(48000);
@@ -125,11 +151,15 @@ void preview() {
     Analyser analyser;
     const double notes[]={235,60,107,196,330,440,350,770,970,520,2600,6300};
     std::array<Bands,12> shapes;
+    std::array<Sample,12> images;
     for(int i=0;i<12;++i) {
         Stereo audio{};
         for(int k=1;k<=32 && k*notes[i]<20000;++k)
             for(int j=0;j<fftSize;++j)
                 audio[j*2]+=std::sin(j*2*MathConstants<double>::pi*notes[i]*k/48000)/std::pow(k,i==1?2.:.82);
+        for(int j=0;j<fftSize;++j)
+            audio[j*2+1]=(i==10 || i==5 || i==9)?audio[((j+713)%fftSize)*2]:audio[j*2];
+        measureImage(images[i],audio,1-std::abs(pans[i]));
         shapes[i]=analyser.measure(audio,48000);
     }
     for(int frame=0;frame<100;++frame) {
@@ -140,6 +170,7 @@ void preview() {
             t.current={frame*.04,pans[i],Decibels::decibelsToGain(double(db[i])),i==10?.92:i==5?.7:i==9?.8:.1};
             t.current.origin=i%3?Origin::media:Origin::insert;
             t.current.bands=shapes[i];
+            t.current.spread=images[i].spread;
             t.colour=Colour::fromHSV(std::fmod(.11f+i*.173f,1.f),.52f,.96f,1.f);
             tracks.push_back(t);
         }
@@ -211,6 +242,7 @@ int main() try {
             for(int i=0;i<fftSize;++i) samples.setSample(1,i,std::sin(2*MathConstants<double>::pi*1000*i/48000));
             source.tap.push(samples);
             spectra.capture(&host,feeds,false);
+            check(feeds[1].current.pan==.5 && feeds[1].current.spread==0,"Right only dual pan");
             check(feeds[1].current.origin==Origin::insert && feeds[1].current.bands[45]>.5f,"Insert spectrum");
         }
         host.target=Host::child;
@@ -241,6 +273,7 @@ int main() try {
     }
     for(int n:{3,10,30}) check(std::abs(h.average(n).pan-(39-n*.5)/40)<.00001,"Rolling window");
     haloChecks();
+    imageChecks();
     spectraChecks();
     preview();
     return 0;

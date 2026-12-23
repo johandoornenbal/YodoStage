@@ -45,8 +45,7 @@ class Editor final : public AudioProcessorEditor, private Timer, private KeyList
         if(freezeStart) { paused+=now-freezeStart; freezeStart=0; }
         std::vector<Track> frame;
         display.status=owner.reaper.read(frame,now-paused);
-        if(display.spectrum.getToggleState()) spectra.capture(owner.reaper.host,frame,display.expand.getToggleState());
-        else spectra.media.clear();
+        spectra.capture(owner.reaper.host,frame,display.expand.getToggleState(),display.spectrum.getToggleState());
         display.destination=owner.reaper.destination;
         display.scene.update(std::move(frame));
         display.repaint();

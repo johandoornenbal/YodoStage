@@ -105,6 +105,7 @@ struct Reaper : VST3ClientExtensions, private Timer {
             auto peak=std::max(Track_GetPeakInfo(tr,0),Track_GetPeakInfo(tr,1));
             t.current={time,mode==6?(a+b)*.5:a, std::isfinite(peak)?std::max(0.,peak):0.,
                        mode==6?std::abs(a-b)*.5:mode==5?std::abs(b):0.};
+            t.span=mode==6?(b-a)*.5:(1.-std::abs(a))*(mode==5?b:1.);
             frame.push_back(std::move(t));
         }
         return {};
@@ -120,7 +121,7 @@ struct Spectra {
     Analyser analyser;
     Stereo audio{};
     P previous=nullptr;
-    void capture(ReaperHost* host,std::vector<Track>& frame,bool expanded) {
+    void capture(ReaperHost* host,std::vector<Track>& frame,bool expanded,bool withSpectrum=true) {
         auto project=host?host->getReaperParent(3):nullptr;
         if(project!=previous) media.clear();
         previous=project;
@@ -139,6 +140,10 @@ struct Spectra {
         for(auto& t:frame) {
             if(!routes.count(t.id) || (!expanded && !t.direct)) continue;
             auto& s=t.current;
+            auto analyse=[&](double hz) {
+                measureImage(s,audio,t.span);
+                if(withSpectrum) s.bands=analyser.measure(audio,hz);
+            };
             double rate=0;
             {
                 std::lock_guard<std::mutex> lock(Reaper::guard);
@@ -149,7 +154,7 @@ struct Spectra {
                 }
             }
             if(s.origin==Origin::insert) {
-                if(rate && s.amplitude>0) s.bands=analyser.measure(audio,rate);
+                if(rate && s.amplitude>0) analyse(rate);
                 continue;
             }
             if(!create || !release || !read || !validate || !position || !items || !items(t.source)) continue;
@@ -166,7 +171,7 @@ struct Spectra {
             audio.fill(0);
             constexpr int hz=48000;
             int ok=read(it->second.get(),hz,2,cursor-double(fftSize)/hz,fftSize,audio.data());
-            if(ok>0) s.bands=analyser.measure(audio,hz);
+            if(ok>0) analyse(hz);
             if(ok<0) s.origin=Origin::unavailable;
         }
         for(auto it=media.begin();it!=media.end();)
