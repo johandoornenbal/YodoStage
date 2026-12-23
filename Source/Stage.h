@@ -39,6 +39,12 @@ inline std::set<String> connected(const std::vector<Track>& tracks) {
     return found;
 }
 
+constexpr double haloSeconds=10;
+struct Halo {
+    Bands widths{};
+    float opacity=0;
+    double pan=0, amplitude=0;
+};
 struct History {
     Track track;
     std::deque<Sample> samples;
@@ -49,6 +55,27 @@ struct History {
         if(s.amplitude>0.001) lastActive=s.time;
         samples.push_back(s);
         while(samples.front().time<s.time-30) samples.pop_front();
+    }
+    // Keep the strongest fading footprint in each band, independent of averaging.
+    Halo halo() const {
+        Halo result;
+        for(auto it=samples.rbegin();it!=samples.rend();++it) {
+            double age=samples.back().time-it->time;
+            if(age>=haloSeconds || it->origin!=samples.back().origin) break;
+            if(it->amplitude<=.001) continue;
+            float fade=float(1-age/haloSeconds);
+            float scale=spectrumHalfWidth(it->amplitude,it->pan)*fade;
+            for(int b=0;b<bandCount;++b) {
+                if(it->bands[b]<.004f) continue;
+                if(result.opacity==0) {
+                    result.opacity=fade;
+                    result.pan=it->pan;
+                    result.amplitude=it->amplitude;
+                }
+                result.widths[b]=std::max(result.widths[b],scale*std::sqrt(it->bands[b]));
+            }
+        }
+        return result;
     }
     Sample average(double seconds) const {
         auto result=samples.back();

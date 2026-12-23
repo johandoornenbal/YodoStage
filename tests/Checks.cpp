@@ -62,6 +62,31 @@ template<class T> void passthrough(AudioProcessor& plugin) {
     plugin.releaseResources();
 }
 
+void haloChecks() {
+    History h;
+    Track t;
+    t.current.origin=Origin::insert;
+    t.current.amplitude=.5;
+    t.current.bands[10]=1;
+    h.append(t);
+    auto initial=h.halo();
+    check(initial.opacity==1 && initial.widths[10]>0,"Halo missing");
+    t.current.time=2;
+    t.current.bands[10]=0;
+    t.current.bands[20]=1;
+    h.append(t);
+    t.current.time=5;
+    t.current.amplitude=0;
+    h.append(t);
+    auto fading=h.halo();
+    check(std::abs(fading.widths[10]-.5f*initial.widths[10])<1.e-5f && fading.widths[20]>fading.widths[10],"Independent band decay");
+    t.current.time=10;
+    h.append(t);
+    check(h.halo().widths[10]==0 && h.halo().widths[20]>0,"Ten second band expiry");
+    t.current.time=12;
+    h.append(t);
+    check(h.halo().opacity==0,"Halo remaining after silence");
+}
 void spectraChecks() {
     Tap tap;
     tap.prepare(48000);
@@ -215,6 +240,7 @@ int main() try {
         Track t; t.current={double(i),double(i)/40,1,0}; h.append(t);
     }
     for(int n:{3,10,30}) check(std::abs(h.average(n).pan-(39-n*.5)/40)<.00001,"Rolling window");
+    haloChecks();
     spectraChecks();
     preview();
     return 0;

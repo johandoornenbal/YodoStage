@@ -35,10 +35,16 @@ class Editor final : public AudioProcessorEditor, private Timer, private KeyList
     Processor& owner;
     Display display;
     Spectra spectra;
+    double paused=0,freezeStart=0;
     void timerCallback() override {
-        if(display.freeze.getToggleState()) return;
+        double now=Time::getMillisecondCounterHiRes()*.001;
+        if(display.freeze.getToggleState()) {
+            if(!freezeStart) freezeStart=now;
+            return;
+        }
+        if(freezeStart) { paused+=now-freezeStart; freezeStart=0; }
         std::vector<Track> frame;
-        display.status=owner.reaper.read(frame,Time::getMillisecondCounterHiRes()*.001);
+        display.status=owner.reaper.read(frame,now-paused);
         if(display.spectrum.getToggleState()) spectra.capture(owner.reaper.host,frame,display.expand.getToggleState());
         else spectra.media.clear();
         display.destination=owner.reaper.destination;

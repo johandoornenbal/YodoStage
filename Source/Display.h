@@ -43,10 +43,11 @@ public:
     }
     TextButton spectrum{"Spectrum"},top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
                hide{"Hide inactive"},screen{"Full screen"};
+    TextButton halo{"Halo 10s"};
     TextButton frontButton{"Front"};
     ComboBox average;
     Display() {
-        for(auto* b:{&spectrum,&top,&expand,&freeze,&trails,&hide,&screen}) {
+        for(auto* b:{&spectrum,&top,&expand,&freeze,&trails,&halo,&hide,&screen}) {
             addAndMakeVisible(b);
             b->setClickingTogglesState(b!=&screen);
             b->setColour(TextButton::buttonColourId,ink);
@@ -55,6 +56,8 @@ public:
             b->setColour(TextButton::textColourOnId,ink);
             b->onClick=[this]{ repaint(); };
         }
+        halo.setToggleState(true,dontSendNotification);
+        halo.setVisible(false);
         addChildComponent(frontButton);
         frontButton.setColour(TextButton::buttonColourId,ink);
         frontButton.setColour(TextButton::textColourOffId,cream);
@@ -67,7 +70,8 @@ public:
         spectrum.onClick=[this] {
             top.setVisible(!spectrum.getToggleState());
             frontButton.setVisible(spectrum.getToggleState());
-            trails.setEnabled(!spectrum.getToggleState());
+            trails.setVisible(!spectrum.getToggleState());
+            halo.setVisible(spectrum.getToggleState());
             repaint();
         };
         average.addItemList({"Live","Avg 3 s","Avg 10 s","Avg 30 s"},1);
@@ -84,6 +88,7 @@ public:
             b->setBounds(x,24,w,30);
             x+=w+6;
         }
+        halo.setBounds(trails.getBounds());
         frontButton.setBounds(top.getBounds());
         average.setBounds(x,24,106,30);
         screen.setBounds(x+112,24,112,30);
@@ -138,13 +143,13 @@ public:
             if(!expand.getToggleState() && !history.track.direct) continue;
             auto sample=history.average(seconds);
             double age=sample.time-history.lastActive;
-            if(hide.getToggleState() && age>1.5 && sample.amplitude<.001) continue;
+            if(hide.getToggleState() && age>(spectrum.getToggleState() && halo.getToggleState()?haloSeconds:1.5) && sample.amplitude<.001) continue;
             visible.emplace_back(&history,sample);
             auto pt=position(sample);
             labels.emplace_back(pt.x-25,pt.y-10,50,20);
         }
         if(spectrum.getToggleState()) {
-            frequency.draw(g,w,h,visible,status,destination);
+            frequency.draw(g,w,h,visible,status,destination,halo.getToggleState());
             return;
         }
         for(auto& item:visible) {

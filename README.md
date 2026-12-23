@@ -32,6 +32,8 @@ The editor polls REAPER at 25 Hz while open. Closing resets view preferences and
 
 Drag across **Stage** or **Spectrum** to rotate and tilt the camera. Double-click the plot to restore its default angle. **Top view** stays fixed. In Spectrum, **Front** flattens the plot for precise pan and frequency readings and **3D** restores perspective. Louder tracks sit closer to the front.
 
+**Halo 10s** is on by default in Spectrum. The coloured glow remembers each band’s widest recent shape and shrinks over ten seconds. The bright outline still follows the selected averaging window. After silence the glow fades at the last active position. Freeze pauses its clock, and Hide inactive lets the halo finish fading. Toggle Halo off to see just the current spectrum.
+
 Each active spectrum has a colour and a name pointing to its strongest displayed band. Tracks without a REAPER colour receive a stable colour based on track ID. Hover over the shape, label or list entry to highlight the track. In crowded areas names that cannot fit remain in the scrollable list. Use **Freeze** to inspect a moment while rotating.
 
 Click **Spectrum** during playback. Pan runs left to right and the vertical axis runs from 20 Hz to 20 kHz. A louder track spreads farther around its pan position, especially in bands where it has more energy. Width gets an additional 55% boost at centre, tapering smoothly toward the sides. Loud signals gain up to another 35% across the pan range. This width is a display convention, independent of stereo image width. Hover over the scrollable track list to isolate a shape visually. Freeze, averaging, folder expansion and activity filtering still work. Top view and trails apply to the stage only.

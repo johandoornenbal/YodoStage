@@ -9,12 +9,13 @@ struct FrequencyView {
     struct Shape {
         int index;
         float level;
-        Path path;
+        Path path, glow;
+        float fade=0;
         Point<float> peak;
         Rectangle<float> box;
     };
     std::vector<Shape> shapes;
-    void draw(Graphics& g,float w,float h,const List& list,String status,String destination) {
+    void draw(Graphics& g,float w,float h,const List& list,String status,String destination,bool showHalo) {
         const Colour paper{0xfff4eddb},accent{0xffdbb26c},dark{0xff101916};
         auto label=[&](String s,float x,float y,float width,Colour c,int align=Justification::centred){
             g.setColour(c);
@@ -68,28 +69,38 @@ struct FrequencyView {
         shapes.clear();
         for(int i=0;i<count;++i) {
             auto& s=list[i].second;
-            auto peak=std::max_element(s.bands.begin(),s.bands.end());
-            if(*peak<.004f || s.amplitude<=.001) continue;
-            float z=jlimit(0.f,1.f,float(1+Decibels::gainToDecibels(s.amplitude)/48));
-            shapes.push_back({i,z,{},{},{}});
+            auto memory=showHalo?list[i].first->halo():Halo{};
+            bool live=s.amplitude>.001 && *std::max_element(s.bands.begin(),s.bands.end())>=.004f;
+            if(!live && !memory.opacity) continue;
+            auto pan=live?s.pan:memory.pan;
+            auto amplitude=live?s.amplitude:memory.amplitude;
+            float z=jlimit(0.f,1.f,float(1+Decibels::gainToDecibels(amplitude)/48));
+            shapes.push_back({i,z,{},{},memory.opacity,{},{}});
             auto& shape=shapes.back();
-            const float halfWidth=spectrumHalfWidth(s.amplitude,s.pan);
-            auto edge=[&](int b,int side) {
-                float width=b<0 || b>=bandCount?0.f:halfWidth*std::sqrt(s.bands[b]);
-                return project(jlimit(-1.f,1.f,float(s.pan)+side*width),
-                               jlimit(0.f,1.f,(b+.5f)/bandCount),z);
+            Bands widths{};
+            float halfWidth=spectrumHalfWidth(amplitude,pan);
+            if(live) for(int b=0;b<bandCount;++b)
+                if(s.bands[b]>=.004f) widths[b]=halfWidth*std::sqrt(s.bands[b]);
+            auto outline=[&](Path& path,const Bands& values) {
+                auto edge=[&](int b,int side) {
+                    float width=b<0 || b>=bandCount?0.f:values[b];
+                    return project(jlimit(-1.f,1.f,float(pan)+side*width),
+                                   jlimit(0.f,1.f,(b+.5f)/bandCount),z);
+                };
+                auto peak=std::max_element(values.begin(),values.end());
+                shape.peak=edge(int(peak-values.begin()),0);
+                for(int b=0;b<bandCount;) {
+                    if(values[b]<=0) { ++b; continue; }
+                    int first=b;
+                    path.startNewSubPath(edge(first-1,0));
+                    while(b<bandCount && values[b]>0) path.lineTo(edge(b++,-1));
+                    path.lineTo(edge(b,0));
+                    for(int k=b-1;k>=first;--k) path.lineTo(edge(k,1));
+                    path.closeSubPath();
+                }
             };
-            shape.peak=edge(int(peak-s.bands.begin()),0);
-            auto& path=shape.path;
-            for(int b=0;b<bandCount;) {
-                if(s.bands[b]<.004f) { ++b; continue; }
-                int first=b;
-                path.startNewSubPath(edge(first-1,0));
-                while(b<bandCount && s.bands[b]>=.004f) path.lineTo(edge(b++,-1));
-                path.lineTo(edge(b,0));
-                for(int k=b-1;k>=first;--k) path.lineTo(edge(k,1));
-                path.closeSubPath();
-            }
+            if(memory.opacity) outline(shape.glow,memory.widths);
+            if(live) outline(shape.path,widths);
         }
         std::stable_sort(shapes.begin(),shapes.end(),[](auto& a,auto& b){return a.level<b.level;});
         std::vector<Rectangle<float>> occupied;
@@ -111,7 +122,7 @@ struct FrequencyView {
             if(focus<0 && s.box.contains(mouse.toFloat())) focus=s.index;
         }
         if(focus<0) for(auto it=shapes.rbegin();it!=shapes.rend();++it)
-            if(it->path.contains(mouse.toFloat())) { focus=it->index; break; }
+            if(it->path.contains(mouse.toFloat()) || it->glow.contains(mouse.toFloat())) { focus=it->index; break; }
         auto alpha=[&](int i){return focus<0 || focus==i?1.f:.19f;};
         for(int i=scroll;i<std::min(count,scroll+rows);++i) {
             float row=upper+(i-scroll)*30;
@@ -121,6 +132,16 @@ struct FrequencyView {
             label(list[i].first->track.name,right+54,row-10,114,paper.withAlpha(.45f+.55f*alpha(i)),Justification::left);
             label(origin==Origin::insert?"TAP":origin==Origin::media?"PRE":"-",right+169,row-10,56,colour(i));
         }
+        for(auto& s:shapes) if(s.fade>0) {
+            auto c=colour(s.index);
+            float opacity=alpha(s.index)*s.fade;
+            g.setColour(c.withAlpha(opacity*.13f));
+            g.fillPath(s.glow);
+            for(float radius:{14.f,8.f,4.f}) {
+                g.setColour(c.withAlpha(opacity*(.035f+.32f/radius)));
+                g.strokePath(s.glow,PathStrokeType(radius,PathStrokeType::curved));
+            }
+        }
         for(auto& s:shapes) {
             auto c=colour(s.index);
             g.setColour(c.withAlpha(alpha(s.index)*.32f));
@@ -129,18 +150,19 @@ struct FrequencyView {
             g.strokePath(s.path,PathStrokeType(focus==s.index?2.f:1.35f));
         }
         for(auto& s:shapes) {
+            float visibility=alpha(s.index)*(s.path.isEmpty()?s.fade*.72f:1.f);
             auto box=s.box;
             if(box.isEmpty()) continue;
-            auto c=colour(s.index).withAlpha(alpha(s.index));
+            auto c=colour(s.index).withAlpha(visibility);
             line(s.peak,{box.getX()>s.peak.x?box.getX():box.getRight(),box.getCentreY()},c);
             g.setColour(c);
             g.fillEllipse(s.peak.x-3,s.peak.y-3,6,6);
-            g.setColour(dark.withAlpha(.94f*alpha(s.index)));
+            g.setColour(dark.withAlpha(.94f*visibility));
             g.fillRoundedRectangle(box,5);
             g.setColour(c);
             g.drawRoundedRectangle(box,5,1);
             g.fillEllipse(box.getX()+7,box.getCentreY()-3,6,6);
-            label(list[s.index].first->track.name,box.getX()+18,box.getY()+1,box.getWidth()-23,paper.withAlpha(alpha(s.index)),Justification::left);
+            label(list[s.index].first->track.name,box.getX()+18,box.getY()+1,box.getWidth()-23,paper.withAlpha(visibility),Justification::left);
         }
         if(shapes.empty()) label(status.isNotEmpty()?status:count?"Play audio or insert YodoStage on source tracks":"No visible feeds",left,(bottom+upper)/2,right-left,paper);
         label(destination,26,h-31,195,dark,Justification::left);
