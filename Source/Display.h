@@ -1,0 +1,140 @@
+#pragma once
+#include "Stage.h"
+namespace stage {
+inline const Colour cream{0xfff4eddb}, ink{0xff17211f}, gold{0xffdbb26c}, mint{0xff79d4bb};
+
+class Display : public Component {
+public:
+    Scene scene;
+    String status;
+    TextButton top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
+               hide{"Hide inactive"},screen{"Full screen"};
+    ComboBox average;
+    Display() {
+        for(auto* b:{&top,&expand,&freeze,&trails,&hide,&screen}) {
+            addAndMakeVisible(b);
+            b->setClickingTogglesState(b!=&screen);
+            b->setColour(TextButton::buttonColourId,ink);
+            b->setColour(TextButton::buttonOnColourId,gold);
+            b->setColour(TextButton::textColourOffId,cream);
+            b->setColour(TextButton::textColourOnId,ink);
+            b->onClick=[this]{ repaint(); };
+        }
+        average.addItemList({"Live","Avg 3 s","Avg 10 s","Avg 30 s"},1);
+        average.setSelectedId(1,dontSendNotification);
+        average.onChange=[this]{ repaint(); };
+        average.setColour(ComboBox::backgroundColourId,ink);
+        average.setColour(ComboBox::textColourId,cream);
+        addAndMakeVisible(average);
+    }
+    void resized() override {
+        auto x=getWidth()-751;
+        for(auto* b:{&top,&expand,&freeze,&trails,&hide}) {
+            int w=b==&expand?132:b==&hide?116:b==&top?88:74;
+            b->setBounds(x,24,w,30);
+            x+=w+6;
+        }
+        average.setBounds(x,24,106,30);
+        screen.setBounds(x+112,24,112,30);
+    }
+    void paint(Graphics& g) override {
+        float w=(float)getWidth(),h=(float)getHeight();
+        g.fillAll(cream);
+        auto text=[&](String s,float x,float y,float width,float size,Colour c,int align=Justification::centred){
+            g.setColour(c);
+            g.setFont(FontOptions(size));
+            g.drawText(s,Rectangle<float>(x,y,width,size+5),align);
+        };
+        text("YODO AUDIO     /     REAPER",24,10,180,11,ink,Justification::left);
+        text("YodoStage",22,25,180,32,ink,Justification::left);
+        g.setColour(ink);
+        g.fillRoundedRectangle(16,76,w-32,h-114,12);
+        const float centre=w*.5f,back=160,front=h-122;
+        auto point=[&](double pan,double depth) {
+            double spread=top.getToggleState()?1.:.64+.36*depth;
+            return Point<float>(centre+float(pan*spread)*(centre-96),back+float(depth)*(front-back));
+        };
+        auto position=[&](Sample s) {
+            auto db=Decibels::gainToDecibels(s.amplitude);
+            return point(jlimit(-1.,1.,s.pan),jlimit(0.,1.,(db+48)/48));
+        };
+        text(top.getToggleState()?"TOP VIEW":"STAGE VIEW",40,94,140,13,gold,Justification::left);
+        text("BACK    /    -48 dB",centre-100,105,200,12,cream.withAlpha(.65f));
+        text("FRONT    /    0 dB",centre-100,front+48,200,12,cream.withAlpha(.65f));
+        for(int i=-4;i<=4;++i) {
+            auto a=point(i*.25,0),b=point(i*.25,1);
+            g.setColour(i==0?gold.withAlpha(.42f):cream.withAlpha(.11f));
+            g.drawLine({a,b});
+            if(i%2==0) text(i==0?"C":String(std::abs(i)*25)+(i<0?" L":" R"),b.x-40,front+21,80,12,gold);
+        }
+        for(int i=0;i<=8;++i) {
+            auto a=point(-1,i*.125),b=point(1,i*.125);
+            g.setColour(cream.withAlpha(i%2?.07f:.16f));
+            g.drawLine({a,b});
+            if(i%2==0) text(String(i*6-48),a.x-50,a.y-8,36,11,cream.withAlpha(.6f));
+        }
+        int shown=0;
+        std::vector<Rectangle<float>> labels;
+        const double windows[]={.16,3,10,30};
+        auto seconds=windows[jlimit(0,3,average.getSelectedItemIndex())];
+        std::vector<std::pair<const History*,Sample>> visible;
+        for(auto& entry:scene.tracks) {
+            auto& history=entry.second;
+            if(!expand.getToggleState() && !history.track.direct) continue;
+            auto sample=history.average(seconds);
+            double age=sample.time-history.lastActive;
+            if(hide.getToggleState() && age>1.5 && sample.amplitude<.001) continue;
+            visible.emplace_back(&history,sample);
+            auto pt=position(sample);
+            labels.emplace_back(pt.x-25,pt.y-10,50,20);
+        }
+        for(auto& item:visible) {
+            auto& history=*item.first;
+            auto sample=item.second;
+            double age=sample.time-history.lastActive;
+            ++shown;
+            auto c=history.track.colour;
+            if(c.getPerceivedBrightness()<.4f) c=c.interpolatedWith(cream,.35f);
+            auto pt=position(sample);
+            if(trails.getToggleState()) {
+                auto last=pt;
+                for(auto it=history.samples.rbegin();it!=history.samples.rend();++it) {
+                    auto elapsed=sample.time-it->time;
+                    if(elapsed>2) break;
+                    auto p=position(*it);
+                    g.setColour(c.withAlpha(float(.5-.24*elapsed)));
+                    g.drawLine({last,p},1.6f);
+                    last=p;
+                }
+            }
+            float strength=jlimit(0.f,1.f,(pt.y-back)/(front-back));
+            float alpha=sample.amplitude>.001?.65f+.35f*strength:.24f+.4f*float(std::exp(-age*3));
+            float r=10+12*strength+float(sample.width)*34;
+            g.setGradientFill(ColourGradient(c.withAlpha(alpha*.45f),pt,c.withAlpha(0.f),pt.translated(r*1.7f,0),true));
+            g.fillEllipse(pt.x-r*1.7f,pt.y-r*1.7f,r*3.4f,r*3.4f);
+            g.setColour(c.withAlpha(alpha));
+            g.fillEllipse(pt.x-r,pt.y-5-strength*3,r*2,10+strength*6);
+            g.setColour(cream.withAlpha(alpha));
+            g.fillEllipse(pt.x-2,pt.y-2,4,4);
+            Rectangle<float> box(pt.x-62,pt.y-33,124,21);
+            for(int k=0;k<120;++k) {
+                if(std::none_of(labels.begin(),labels.end(),[&](auto other){return box.intersects(other);})) break;
+                int row=k/9+1,col=k%9;
+                box.setCentre(pt.x+(col%2?-1:1)*((col+1)/2)*125.f,pt.y+(row%2?1:-1)*((row+1)/2)*24.f);
+                box=box.constrainedWithin({28,122,w-56,front-96});
+            }
+            labels.push_back(box);
+            g.setColour(c.withAlpha(alpha*.5f));
+            g.drawLine({pt,box.getCentre()});
+            g.setColour(ink.withAlpha(.92f));
+            g.fillRoundedRectangle(box,5);
+            text(history.track.name,box.getX()+3,box.getY(),118,15,cream.withAlpha(.46f+.54f*alpha));
+        }
+        text(String(shown)+(shown==1?" TRACK":" TRACKS"),w-190,94,150,13,mint,Justification::right);
+        if(!shown) text(status.isNotEmpty()?status:scene.tracks.empty()?"No master feeds":"No active tracks",30,(back+front)/2,w-60,18,cream);
+        text(expand.getToggleState()?"ALL ROUTED TRACKS":"MASTER FEEDS ONLY",24,h-30,240,12,ink,Justification::left);
+        text("Track pan     /     Level-based depth     /     Stereo pan width",centre-240,h-30,480,12,ink);
+        text(freeze.getToggleState()?"FROZEN":"YODO AUDIO     /     STAGE",w-230,h-30,206,12,ink,Justification::right);
+    }
+};
+}
