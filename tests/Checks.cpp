@@ -5,7 +5,7 @@ using namespace stage;
 void check(bool ok,const char* msg) { if(!ok) throw std::runtime_error(msg); }
 
 struct Host final : ReaperHost {
-    int refs=1;
+    int refs=1,transport=1,pauses=0,plays=0;
     Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID id,void** out) override {
         DECLARE_UID(expected,0x79655E36,0x77EE4267,0xA573FEF7,0x4912C27C)
         if(std::memcmp(expected,id,16)) return -1;
@@ -21,7 +21,9 @@ struct Host final : ReaperHost {
     void* PLUGIN_API getReaperApi(const char* key) override {
 #define FN(name,func) if(!strcmp(key,#name)) return reinterpret_cast<P>(+func)
         FN(GetPlayPositionEx,[](P){return 1.;});
-        FN(GetPlayStateEx,[](P){return 1;});
+        FN(GetPlayStateEx,[](P p){return static_cast<Host*>(p)->transport;});
+        FN(OnPauseButtonEx,[](P p){auto* h=static_cast<Host*>(p); ++h->pauses; h->transport=2;});
+        FN(OnPlayButtonEx,[](P p){auto* h=static_cast<Host*>(p); ++h->plays; h->transport=1;});
         FN(CountTrackMediaItems,[](P p){return p==child?1:0;});
         FN(CreateTrackAudioAccessor,[](P p){return p;});
         FN(DestroyAudioAccessor,[](P){});
@@ -257,11 +259,29 @@ int main() try {
         std::unique_ptr<AudioProcessorEditor> editor(p->createEditor());
         auto* d=dynamic_cast<Display*>(editor->getChildComponent(0));
         check(d && d->scene.tracks.size()==3,"Initial editor");
-        d->freeze.setToggleState(true,dontSendNotification);
+        auto clickFreeze=[&] {
+            d->freeze.setToggleState(!d->freeze.getToggleState(),dontSendNotification);
+            d->freeze.onClick();
+        };
+        clickFreeze();
+        check(host.transport==2 && host.pauses==1,"Freeze should pause playback");
+        clickFreeze();
+        check(host.transport==1 && host.plays==1,"Unfreeze should resume playback");
+        for(int state:{0,2,5,6}) {
+            host.transport=state;
+            clickFreeze(); clickFreeze();
+            check(host.transport==state && host.plays==1 && host.pauses==1,"Unexpected transport change");
+        }
+        host.transport=1;
+        clickFreeze();
+        host.transport=0;
+        clickFreeze();
+        check(host.plays==1 && host.transport==0,"Manual stop must win");
+        clickFreeze();
         api->setIHostApplication(nullptr);
         Thread::sleep(70); Timer::callPendingTimersSynchronously();
         check(d->scene.tracks.size()==3,"Freeze");
-        d->freeze.setToggleState(false,dontSendNotification);
+        clickFreeze();
         Thread::sleep(70); Timer::callPendingTimersSynchronously();
         check(d->scene.tracks.empty(),"Resume");
         passthrough<float>(*p); passthrough<double>(*p);

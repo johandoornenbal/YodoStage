@@ -1,6 +1,6 @@
 # YodoStage
 
-A read-only soundstage monitor for REAPER. Add one native VST3 to the master track and open its editor. No inserts on individual tracks, sends or project edits are required. REAPER supplies the data, so other hosts and sandboxed or bridged instances without its API cannot show a stage.
+A soundstage monitor for REAPER. Add one native VST3 to the master track and open its editor. No inserts on individual tracks, sends or project edits are required. REAPER supplies the data, so other hosts and sandboxed or bridged instances without its API cannot show a stage.
 
 ![Stage view with simulated tracks](docs/stage.png)
 
@@ -23,7 +23,7 @@ The installer fetches JUCE 8.0.12, builds and tests the arm64 VST3, signs and ve
 - Spread is one estimate for the whole track. The local pan, stereo width or dual-pan settings constrain placement. PRE sees media before processing. For stereo created by effects, instruments or a submix, put a TAP instance last on that source. Downstream processing, individual send pans and gains are outside this estimate.
 - The vertical scale maps the louder of the first two channel meters from -48 dB to 0 dB. Louder tracks appear larger and nearer. This is a visual approximation of depth. It cannot measure distance, acoustic width, or separate the master signal into stems.
 - **Live** smooths the most recent 160 ms. **Avg 3 s**, **Avg 10 s** and **Avg 30 s** use rolling RMS of sampled peak readings and arithmetic mean pan and width. These are meter samples, not LUFS readings.
-- **Freeze** pauses collection. **Trails** draws two seconds of recent motion. **Hide inactive** hides tracks below -60 dB after 1.5 seconds once the displayed average is also quiet.
+- **Freeze** holds the display and pauses playback in the REAPER project hosting YodoStage. Click again to resume from that position. Playback resumes only if this instance paused it and the project is still paused. A stopped, already paused or recording project keeps its transport state. Closing the editor leaves playback paused. If the transport API is unavailable, Freeze still holds the display. **Trails** draws two seconds of recent motion. **Hide inactive** hides tracks below -60 dB after 1.5 seconds once the displayed average is also quiet.
 - **Full screen** uses the display containing the editor. Click **Exit full** or the original editor to return. Escape also works if the window has keyboard focus.
 
 The editor polls REAPER at 25 Hz while open. Closing resets view preferences and history. Audio callbacks leave float and double buffers untouched.

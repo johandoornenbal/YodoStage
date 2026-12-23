@@ -36,6 +36,29 @@ class Editor final : public AudioProcessorEditor, private Timer, private KeyList
     Display display;
     Spectra spectra;
     double paused=0,freezeStart=0;
+    void* pausedProject=nullptr;
+
+    // Only the explicit button click may change transport, never editor teardown.
+    void linkTransport(bool frozen) {
+        auto* previous=std::exchange(pausedProject,nullptr);
+        auto* host=owner.reaper.host;
+        if(!host) return;
+        auto* project=host->getReaperParent(3);
+        if(!project) return;
+        using Action=void(*)(void*);
+        auto state=reinterpret_cast<int(*)(void*)>(host->getReaperApi("GetPlayStateEx"));
+        auto pause=reinterpret_cast<Action>(host->getReaperApi("OnPauseButtonEx"));
+        auto play=reinterpret_cast<Action>(host->getReaperApi("OnPlayButtonEx"));
+        if(!state || !pause || !play) return;
+        // REAPER bits: playing=1, paused=2, recording=4.
+        int transport=state(project);
+        if(frozen && transport==1) {
+            pausedProject=project;
+            pause(project);
+        } else if(!frozen && previous==project && transport==2) {
+            play(project);
+        }
+    }
     void timerCallback() override {
         double now=Time::getMillisecondCounterHiRes()*.001;
         if(display.freeze.getToggleState()) {
@@ -74,6 +97,11 @@ class Editor final : public AudioProcessorEditor, private Timer, private KeyList
 public:
     explicit Editor(Processor& p):AudioProcessorEditor(p),owner(p) {
         addAndMakeVisible(display);
+        display.freeze.setTooltip("Pause playback and freeze the view. Click again to resume.");
+        display.freeze.onClick=[this] {
+            display.repaint();
+            linkTransport(display.freeze.getToggleState());
+        };
         display.screen.onClick=[this]{ toggleScreen(); };
         display.addKeyListener(this);
         setResizable(true,true);
