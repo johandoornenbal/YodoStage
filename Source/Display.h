@@ -1,5 +1,5 @@
 #pragma once
-#include "Stage.h"
+#include "FrequencyView.h"
 namespace stage {
 inline const Colour cream{0xfff4eddb}, ink{0xff17211f}, gold{0xffdbb26c}, mint{0xff79d4bb};
 
@@ -7,11 +7,18 @@ class Display : public Component {
 public:
     Scene scene;
     String status, destination="Master";
-    TextButton top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
+    FrequencyView frequency;
+    void mouseMove(const MouseEvent& e) override { frequency.mouse=e.getPosition(); if(spectrum.getToggleState()) repaint(); }
+    void mouseExit(const MouseEvent&) override { frequency.mouse={-1,-1}; repaint(); }
+    void mouseWheelMove(const MouseEvent&,const MouseWheelDetails& wheel) override {
+        frequency.scroll+=wheel.deltaY>0?-1:1;
+        repaint();
+    }
+    TextButton spectrum{"Spectrum"},top{"Top view"},expand{"Expand folders"},freeze{"Freeze"},trails{"Trails"},
                hide{"Hide inactive"},screen{"Full screen"};
     ComboBox average;
     Display() {
-        for(auto* b:{&top,&expand,&freeze,&trails,&hide,&screen}) {
+        for(auto* b:{&spectrum,&top,&expand,&freeze,&trails,&hide,&screen}) {
             addAndMakeVisible(b);
             b->setClickingTogglesState(b!=&screen);
             b->setColour(TextButton::buttonColourId,ink);
@@ -20,6 +27,11 @@ public:
             b->setColour(TextButton::textColourOnId,ink);
             b->onClick=[this]{ repaint(); };
         }
+        spectrum.onClick=[this] {
+            top.setEnabled(!spectrum.getToggleState());
+            trails.setEnabled(!spectrum.getToggleState());
+            repaint();
+        };
         average.addItemList({"Live","Avg 3 s","Avg 10 s","Avg 30 s"},1);
         average.setSelectedId(1,dontSendNotification);
         average.onChange=[this]{ repaint(); };
@@ -28,9 +40,9 @@ public:
         addAndMakeVisible(average);
     }
     void resized() override {
-        auto x=getWidth()-751;
-        for(auto* b:{&top,&expand,&freeze,&trails,&hide}) {
-            int w=b==&expand?132:b==&hide?116:b==&top?88:74;
+        auto x=getWidth()-843;
+        for(auto* b:{&spectrum,&top,&expand,&freeze,&trails,&hide}) {
+            int w=b==&expand?132:b==&hide?116:(b==&top || b==&spectrum)?88:74;
             b->setBounds(x,24,w,30);
             x+=w+6;
         }
@@ -58,6 +70,7 @@ public:
             auto db=Decibels::gainToDecibels(s.amplitude);
             return point(jlimit(-1.,1.,s.pan),jlimit(0.,1.,(db+48)/48));
         };
+        if(!spectrum.getToggleState()) {
         text(top.getToggleState()?"TOP VIEW":"STAGE VIEW",40,94,140,13,gold,Justification::left);
         text("BACK    /    -48 dB",centre-100,105,200,12,cream.withAlpha(.65f));
         text("FRONT    /    0 dB",centre-100,front+48,200,12,cream.withAlpha(.65f));
@@ -73,6 +86,7 @@ public:
             g.drawLine({a,b});
             if(i%2==0) text(String(i*6-48),a.x-50,a.y-8,36,11,cream.withAlpha(.6f));
         }
+        }
         int shown=0;
         std::vector<Rectangle<float>> labels;
         const double windows[]={.16,3,10,30};
@@ -87,6 +101,10 @@ public:
             visible.emplace_back(&history,sample);
             auto pt=position(sample);
             labels.emplace_back(pt.x-25,pt.y-10,50,20);
+        }
+        if(spectrum.getToggleState()) {
+            frequency.draw(g,w,h,visible,status,destination);
+            return;
         }
         for(auto& item:visible) {
             auto& history=*item.first;
@@ -109,7 +127,7 @@ public:
             }
             float strength=jlimit(0.f,1.f,(pt.y-back)/(front-back));
             float alpha=sample.amplitude>.001?.65f+.35f*strength:.24f+.4f*float(std::exp(-age*3));
-            float r=10+12*strength+float(sample.width)*34;
+            float r=6+strength*(23+float(sample.width)*38);
             g.setGradientFill(ColourGradient(c.withAlpha(alpha*.45f),pt,c.withAlpha(0.f),pt.translated(r*1.7f,0),true));
             g.fillEllipse(pt.x-r*1.7f,pt.y-r*1.7f,r*3.4f,r*3.4f);
             g.setColour(c.withAlpha(alpha));

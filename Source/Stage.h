@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "Spectrum.h"
 #include <deque>
 #include <map>
 #include <set>
@@ -8,9 +9,12 @@ namespace stage {
 using namespace juce;
 struct Sample {
     double time=0, pan=0, amplitude=0, width=0;
+    Bands bands{};
+    Origin origin=Origin::unavailable;
 };
 struct Track {
     String id, name;
+    void* source=nullptr;
     Colour colour{0xffd7ac61};
     bool direct=false;
     Sample current;
@@ -50,14 +54,26 @@ struct History {
         auto result=samples.back();
         if(seconds<=0) return result;
         double power=0,pan=0,width=0;
+    Bands bands{};
+    Origin origin=Origin::unavailable;
         int n=0;
+        Bands energy{};
         for(auto i=samples.rbegin();i!=samples.rend() && i->time>=result.time-seconds;++i) {
             power+=i->amplitude*i->amplitude;
             pan+=i->pan;
             width+=i->width;
+            if(result.origin!=Origin::unavailable && i->origin==result.origin)
+                for(int b=0;b<bandCount;++b) {
+                    auto value=i->bands[b]*i->amplitude;
+                    energy[b]+=float(value*value);
+                }
             ++n;
         }
-        return {result.time,pan/n,std::sqrt(power/n),width/n};
+        result.pan=pan/n;
+        result.amplitude=std::sqrt(power/n);
+        result.width=width/n;
+        for(int b=0;b<bandCount;++b) result.bands[b]=power>0?float(std::sqrt(energy[b]/power)):0;
+        return result;
     }
 };
 struct Scene {

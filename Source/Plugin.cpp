@@ -12,11 +12,11 @@ public:
         return !b.getMainInputChannelSet().isDisabled() && b.getMainInputChannelSet()==b.getMainOutputChannelSet();
     }
     const String getName() const override { return "YodoStage"; }
-    void prepareToPlay(double,int) override {}
+    void prepareToPlay(double rate,int) override { reaper.tap.prepare(rate); }
     void releaseResources() override {}
     bool supportsDoublePrecisionProcessing() const override { return true; }
-    void processBlock(AudioBuffer<float>&,MidiBuffer&) override {}
-    void processBlock(AudioBuffer<double>&,MidiBuffer&) override {}
+    void processBlock(AudioBuffer<float>& b,MidiBuffer&) override { reaper.tap.push(b); }
+    void processBlock(AudioBuffer<double>& b,MidiBuffer&) override { reaper.tap.push(b); }
     double getTailLengthSeconds() const override { return 0; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
@@ -34,10 +34,13 @@ public:
 class Editor final : public AudioProcessorEditor, private Timer, private KeyListener {
     Processor& owner;
     Display display;
+    Spectra spectra;
     void timerCallback() override {
         if(display.freeze.getToggleState()) return;
         std::vector<Track> frame;
         display.status=owner.reaper.read(frame,Time::getMillisecondCounterHiRes()*.001);
+        if(display.spectrum.getToggleState()) spectra.capture(owner.reaper.host,frame,display.expand.getToggleState());
+        else spectra.media.clear();
         display.destination=owner.reaper.destination;
         display.scene.update(std::move(frame));
         display.repaint();
@@ -69,7 +72,7 @@ public:
         display.screen.onClick=[this]{ toggleScreen(); };
         display.addKeyListener(this);
         setResizable(true,true);
-        setResizeLimits(980,540,4096,2400);
+        setResizeLimits(1020,540,4096,2400);
         setSize(1100,700);
         timerCallback();
         startTimerHz(25);

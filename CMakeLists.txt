@@ -36,7 +36,7 @@ juce_generate_juce_header(YodoStage)
 target_sources(YodoStage PRIVATE Source/Plugin.cpp)
 target_compile_definitions(YodoStage PUBLIC
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
-target_link_libraries(YodoStage PRIVATE juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
+target_link_libraries(YodoStage PRIVATE juce::juce_audio_processors juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 if(BUILD_TESTING)
   add_executable(Checks tests/Checks.cpp)
   target_include_directories(Checks PRIVATE "${JUCE_MODULES_DIR}")

@@ -20,6 +20,16 @@ struct Host final : ReaperHost {
     static inline char master[16],bus[16]={1},child[16]={2},send[16]={3};
     void* PLUGIN_API getReaperApi(const char* key) override {
 #define FN(name,func) if(!strcmp(key,#name)) return reinterpret_cast<P>(+func)
+        FN(GetPlayPositionEx,[](P){return 1.;});
+        FN(GetPlayStateEx,[](P){return 1;});
+        FN(CountTrackMediaItems,[](P p){return p==child?1:0;});
+        FN(CreateTrackAudioAccessor,[](P p){return p;});
+        FN(DestroyAudioAccessor,[](P){});
+        FN(AudioAccessorValidateState,[](P){return false;});
+        FN(GetAudioAccessorSamples,[](P,int rate,int,double,int n,double* out){
+            for(int i=0;i<n;++i) out[i*2]=std::sin(2*MathConstants<double>::pi*1000*i/rate);
+            return 1;
+        });
         FN(CountTracks,[](P){return 3;});
         FN(GetTrack,[](P,int i)->P{return i==0?bus:i==1?child:send;});
         FN(GetMasterTrack,[](P)->P{return master;});
@@ -52,28 +62,65 @@ template<class T> void passthrough(AudioProcessor& plugin) {
     plugin.releaseResources();
 }
 
+void spectraChecks() {
+    Tap tap;
+    tap.prepare(48000);
+    AudioBuffer<float> buffer(2,fftSize);
+    for(int i=0;i<fftSize;++i) {
+        float a=float(std::sin(i*2*MathConstants<double>::pi*1000/48000));
+        buffer.setSample(0,i,a);
+        buffer.setSample(1,i,-a);
+    }
+    tap.push(buffer);
+    Stereo stereo;
+    auto rate=tap.copy(stereo);
+    check(rate==48000 && stereo[2]==-stereo[3],"Stereo tap");
+    Analyser analyser;
+    auto bands=analyser.measure(stereo,rate);
+    auto peak=std::max_element(bands.begin(),bands.end());
+    check(*peak>.6f && std::abs(int(peak-bands.begin())-45)<=1,"1 kHz opposite-phase peak");
+    check(extent(*peak,.5)>extent(*peak,.05) && extent(*peak,0)==0,"Width response");
+    stereo.fill(0);
+    check(analyser.measure(stereo,rate)==Bands{},"Silence");
+}
 void preview() {
     Display display;
     display.setSize(1100,700);
     const char* names[]={"Lead vocal","Kick","Bass","Snare","Rhythm guitar","Electric piano","Backing vocals","Room L","Room R","Plate","Overheads","Shaker"};
     double pans[]={0,0,0,-.13,-.68,.56,.27,-.88,.88,-.22,.05,.79};
     int db[]={-7,-3,-14,-19,-16,-20,-28,-37,-37,-41,-33,-25};
+    Analyser analyser;
+    const double notes[]={235,60,107,196,330,440,350,770,970,520,2600,6300};
+    std::array<Bands,12> shapes;
+    for(int i=0;i<12;++i) {
+        Stereo audio{};
+        for(int k=1;k<=32 && k*notes[i]<20000;++k)
+            for(int j=0;j<fftSize;++j)
+                audio[j*2]+=std::sin(j*2*MathConstants<double>::pi*notes[i]*k/48000)/std::pow(k,i==1?2.:.82);
+        shapes[i]=analyser.measure(audio,48000);
+    }
     for(int frame=0;frame<100;++frame) {
         std::vector<Track> tracks;
         for(int i=0;i<12;++i) {
             Track t;
             t.name=t.id=names[i]; t.direct=true;
             t.current={frame*.04,pans[i],Decibels::decibelsToGain(double(db[i])),i==10?.92:i==5?.7:i==9?.8:.1};
+            t.current.origin=i%3?Origin::media:Origin::insert;
+            t.current.bands=shapes[i];
             t.colour=Colour::fromHSV(std::fmod(.11f+i*.173f,1.f),.52f,.96f,1.f);
             tracks.push_back(t);
         }
         display.scene.update(tracks);
     }
+    for(bool spectrum:{false,true}) {
+    display.spectrum.setToggleState(spectrum,dontSendNotification);
+    display.spectrum.onClick();
     auto image=display.createComponentSnapshot(display.getLocalBounds());
-    auto output=File::getCurrentWorkingDirectory().getChildFile("stage.png").createOutputStream();
+    auto output=File::getCurrentWorkingDirectory().getChildFile(spectrum?"spectrum.png":"stage.png").createOutputStream();
     check(output!=nullptr,"Preview file");
     output->setPosition(0); output->truncate();
     check(PNGImageFormat().writeImageToStream(image,*output),"Preview render");
+    }
 }
 
 int main() try {
@@ -94,6 +141,24 @@ int main() try {
         check(api->read(feeds,0).isEmpty() && api->destination=="Test","Bus discovery");
         check(feeds.size()==2 && feeds[0].direct && feeds[1].direct,"Folder child and send");
         check(connected(feeds).count(frame[0].id)==0,"Bus included itself");
+        {
+            Spectra spectra;
+            spectra.capture(&host,feeds,false);
+            check(feeds[0].current.origin==Origin::media && feeds[0].current.bands[45]>.5f,"Pre-FX media");
+            check(feeds[1].current.origin==Origin::unavailable,"Unavailable feed");
+            Reaper source;
+            host.target=Host::send;
+            source.setIHostApplication(&host);
+            source.timerCallback();
+            host.target=Host::bus;
+            source.tap.prepare(48000);
+            AudioBuffer<double> samples(2,fftSize);
+            samples.clear();
+            for(int i=0;i<fftSize;++i) samples.setSample(1,i,std::sin(2*MathConstants<double>::pi*1000*i/48000));
+            source.tap.push(samples);
+            spectra.capture(&host,feeds,false);
+            check(feeds[1].current.origin==Origin::insert && feeds[1].current.bands[45]>.5f,"Insert spectrum");
+        }
         host.target=Host::child;
         feeds.clear();
         check(api->read(feeds,0).isEmpty() && connected(feeds).empty(),"Unrelated feeds leaked into leaf");
@@ -121,6 +186,7 @@ int main() try {
         Track t; t.current={double(i),double(i)/40,1,0}; h.append(t);
     }
     for(int n:{3,10,30}) check(std::abs(h.average(n).pan-(39-n*.5)/40)<.00001,"Rolling window");
+    spectraChecks();
     preview();
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<std::endl;return 1;}

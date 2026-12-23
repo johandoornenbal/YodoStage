@@ -24,7 +24,19 @@ The installer fetches JUCE 8.0.12, builds and tests the arm64 VST3, signs and ve
 - **Freeze** pauses collection. **Trails** draws two seconds of recent motion. **Hide inactive** hides tracks below -60 dB after 1.5 seconds once the displayed average is also quiet.
 - **Full screen** uses the display containing the editor. Click **Exit full** or the original editor to return. Escape also works if the window has keyboard focus.
 
-The editor polls REAPER at 25 Hz while open. Closing resets view preferences and history. Audio callbacks leave float and double buffers untouched. This version has no per-track spectral data or frequency view.
+The editor polls REAPER at 25 Hz while open. Closing resets view preferences and history. Audio callbacks leave float and double buffers untouched.
+
+## Spectrum
+
+![Simulated mix with synthetic harmonics](docs/spectrum.png)
+
+Click **Spectrum** during playback. Pan runs left to right and the vertical axis runs from 20 Hz to 20 kHz. A louder track spreads farther around its pan position, especially in bands where it has more energy. This width is a display convention, independent of stereo image width. Hover over the scrollable track list to isolate a shape visually. Freeze, averaging, folder expansion and activity filtering still work. Top view and trails apply to the stage only.
+
+- **PRE** reads the track's recorded media before FX at the REAPER play position. A single monitor instance can show these tracks. The track meter controls overall width, so the shape will miss spectral changes from processing, live inputs and virtual instruments.
+- **TAP** reads the first two channels at another YodoStage insert on that track. For a synth, return, processed track or submix, place one extra instance last in its normal FX chain. Its editor can stay closed. Use one source instance per track and run all instances natively in the same process. This takes precedence over PRE.
+- **-** means no spectrum source is available. Silent or very quiet signals leave gaps. Audio accessors can add UI and disk load on large sessions.
+
+The display uses a 4096-sample Hann window and 80 logarithmic bands of stereo power. The spectrum shape is normalised and scaled by the local meter level. PRE uses a 48 kHz read and TAP uses the source sample rate. Sources may differ in timing due to buffering and anticipative processing. Overlap indicates shared frequencies and pan positions. It does not establish perceptual masking. Expanded views may include both a bus and its own sources.
 
 ## Development
 

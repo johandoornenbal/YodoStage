@@ -10,15 +10,30 @@ struct ReaperHost : Steinberg::FUnknown {
     virtual void* PLUGIN_API reaperExtended(uint32_t,void*,void*,void*)=0;
 };
 
-struct Reaper : VST3ClientExtensions {
+struct Reaper : VST3ClientExtensions, private Timer {
+    Tap tap;
+    using Address=std::pair<void*,void*>;
+    inline static std::mutex guard;
+    inline static std::map<Reaper*,Address> sources;
+    void timerCallback() override {
+        Address key{};
+        if(host) key={host->getReaperParent(3),host->getReaperParent(1)};
+        std::lock_guard<std::mutex> lock(guard);
+        sources[this]=key;
+    }
     ReaperHost* host=nullptr;
-    ~Reaper() override { if(host) host->release(); }
+    ~Reaper() override {
+        stopTimer();
+        { std::lock_guard<std::mutex> lock(guard); sources.erase(this); }
+        if(host) host->release();
+    }
     void setIHostApplication(Steinberg::FUnknown* app) override {
         DECLARE_UID(iid,0x79655E36,0x77EE4267,0xA573FEF7,0x4912C27C)
         void* ptr=nullptr;
         if(app) app->queryInterface(iid,&ptr);
         if(host) host->release();
         host=static_cast<ReaperHost*>(ptr);
+        startTimer(400);
     }
     String destination;
     String read(std::vector<Track>& frame,double time) {
@@ -55,6 +70,7 @@ struct Reaper : VST3ClientExtensions {
             if(!tr) continue;
             Track t;
             t.id=id(tr);
+            t.source=tr;
             char name[1024]={};
             GetTrackName(tr,name,sizeof(name));
             t.name=String::fromUTF8(name);
@@ -90,6 +106,70 @@ struct Reaper : VST3ClientExtensions {
             frame.push_back(std::move(t));
         }
         return {};
+    }
+};
+
+// Editor-owned REAPER accessors are created, validated and released on the UI thread.
+struct Spectra {
+    using P=void*;
+    using Release=void(*)(P);
+    using Handle=std::unique_ptr<void,Release>;
+    std::map<String,Handle> media;
+    Analyser analyser;
+    Stereo audio{};
+    P previous=nullptr;
+    void capture(ReaperHost* host,std::vector<Track>& frame,bool expanded) {
+        auto project=host?host->getReaperParent(3):nullptr;
+        if(project!=previous) media.clear();
+        previous=project;
+        if(!project) return;
+        auto create=reinterpret_cast<P(*)(P)>(host->getReaperApi("CreateTrackAudioAccessor"));
+        auto release=reinterpret_cast<Release>(host->getReaperApi("DestroyAudioAccessor"));
+        auto validate=reinterpret_cast<bool(*)(P)>(host->getReaperApi("AudioAccessorValidateState"));
+        auto read=reinterpret_cast<int(*)(P,int,int,double,int,double*)>(host->getReaperApi("GetAudioAccessorSamples"));
+        auto position=reinterpret_cast<double(*)(P)>(host->getReaperApi("GetPlayPositionEx"));
+        auto state=reinterpret_cast<int(*)(P)>(host->getReaperApi("GetPlayStateEx"));
+        auto items=reinterpret_cast<int(*)(P)>(host->getReaperApi("CountTrackMediaItems"));
+        bool playing=state && (state(project)&1);
+        double cursor=position?position(project):0;
+        auto routes=connected(frame);
+        std::set<String> used;
+        for(auto& t:frame) {
+            if(!routes.count(t.id) || (!expanded && !t.direct)) continue;
+            auto& s=t.current;
+            double rate=0;
+            {
+                std::lock_guard<std::mutex> lock(Reaper::guard);
+                for(auto& pair:Reaper::sources) if(pair.second==Reaper::Address{project,t.source}) {
+                    s.origin=Origin::insert;
+                    rate=pair.first->tap.copy(audio);
+                    break;
+                }
+            }
+            if(s.origin==Origin::insert) {
+                if(rate && s.amplitude>0) s.bands=analyser.measure(audio,rate);
+                continue;
+            }
+            if(!create || !release || !read || !validate || !position || !items || !items(t.source)) continue;
+            used.insert(t.id);
+            s.origin=Origin::media;
+            if(!playing || s.amplitude<.00001) continue;
+            auto it=media.find(t.id);
+            if(it==media.end()) {
+                auto ptr=create(t.source);
+                if(!ptr) { s.origin=Origin::unavailable; continue; }
+                it=media.emplace(t.id,Handle(ptr,release)).first;
+            }
+            validate(it->second.get());
+            audio.fill(0);
+            constexpr int hz=48000;
+            int ok=read(it->second.get(),hz,2,cursor-double(fftSize)/hz,fftSize,audio.data());
+            if(ok>0) s.bands=analyser.measure(audio,hz);
+            if(ok<0) s.origin=Origin::unavailable;
+        }
+        for(auto it=media.begin();it!=media.end();)
+            if(!used.count(it->first)) it=media.erase(it);
+            else ++it;
     }
 };
 }
