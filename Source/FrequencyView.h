@@ -73,9 +73,10 @@ struct FrequencyView {
             float z=jlimit(0.f,1.f,float(1+Decibels::gainToDecibels(s.amplitude)/48));
             shapes.push_back({i,z,{},{},{}});
             auto& shape=shapes.back();
+            const float halfWidth=spectrumHalfWidth(s.amplitude,s.pan);
             auto edge=[&](int b,int side) {
-                float width=b<0 || b>=bandCount?0.f:extent(s.bands[b],s.amplitude);
-                return project(jlimit(-1.f,1.f,float(s.pan)+side*.38f*width),
+                float width=b<0 || b>=bandCount?0.f:halfWidth*std::sqrt(s.bands[b]);
+                return project(jlimit(-1.f,1.f,float(s.pan)+side*width),
                                jlimit(0.f,1.f,(b+.5f)/bandCount),z);
             };
             shape.peak=edge(int(peak-s.bands.begin()),0);

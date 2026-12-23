@@ -79,7 +79,15 @@ void spectraChecks() {
     auto bands=analyser.measure(stereo,rate);
     auto peak=std::max_element(bands.begin(),bands.end());
     check(*peak>.6f && std::abs(int(peak-bands.begin())-45)<=1,"1 kHz opposite-phase peak");
-    check(extent(*peak,.5)>extent(*peak,.05) && extent(*peak,0)==0,"Width response");
+    auto width=[](double db,double pan){return spectrumHalfWidth(Decibels::decibelsToGain(db),pan);};
+    check(spectrumHalfWidth(0,0)==0 && width(0,0)<1,"Width bounds");
+    check(width(-18,0)>1.5*width(-18,1) && width(-18,0)>width(-18,.5),"Centre emphasis");
+    check(width(-18,.4)==width(-18,-.4),"Symmetric width");
+    for(double pan:{0.,.5,1.}) {
+        // The previous squared dB mapping had a 3.24 ratio at -6 vs -30.
+        check(width(-6,pan)>3.24*width(-30,pan),"Loudness contrast");
+        for(int db=-59;db<=0;++db) check(width(db,pan)>width(db-1,pan),"Increasing width");
+    }
     stereo.fill(0);
     check(analyser.measure(stereo,rate)==Bands{},"Silence");
 }

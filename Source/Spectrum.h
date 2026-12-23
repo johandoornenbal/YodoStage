@@ -9,9 +9,15 @@ using Bands=std::array<float,bandCount>;
 using Stereo=std::array<double,fftSize*2>;
 enum class Origin { unavailable, media, insert };
 
-inline float extent(float band,double level) {
+inline float spectrumHalfWidth(double level,double pan) {
     auto strength=juce::jlimit(0.,1.,(juce::Decibels::gainToDecibels(level)+60)/60);
-    return float(strength*strength*std::sqrt(band));
+    // Keep the original quiet-level response at the sides. Taper the extra
+    // centre width smoothly so automated pans don't jump at centre.
+    const double centre=1.-juce::jlimit(0.,1.,pan*pan);
+    const double centreCubed=centre*centre*centre;
+    const double panFactor=1.+.55*centreCubed*centreCubed;
+    const double levelFactor=1.+.35*strength*strength*strength;
+    return float(.38*strength*strength*panFactor*levelFactor);
 }
 
 class Analyser {
